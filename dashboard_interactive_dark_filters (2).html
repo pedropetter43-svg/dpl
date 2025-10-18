@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Dashboard Interativo (Dark) — Filtros Laterais</title>
+  <script src="https://cdn.plot.ly/plotly-2.24.2.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <style>
+    :root{
+      --bg:#0f1115; --card:#15171b; --muted:#9aa3b2; --accent:#00bfa5; --accent2:#7f5af0; --text:#e6eef6;
+    }
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,#0b0c0f 0%, #0f1115 100%);color:var(--text);font-family:Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;}
+    .layout{display:flex;height:100vh;gap:12px;padding:18px;box-sizing:border-box;}
+    .sidebar{width:320px;flex:0 0 320px;}
+    .main{flex:1 1 auto;overflow:auto;}
+    .card{background:var(--card);border-radius:12px;padding:12px;box-shadow:0 6px 18px rgba(0,0,0,0.6);border:1px solid rgba(255,255,255,0.03);margin-bottom:12px;}
+    header{display:flex;align-items:center;justify-content:space-between;gap:12px;}
+    h1{margin:0;font-size:16px;}
+    label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+    select, button, input[type=file], input[type=date]{width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:#0b0d10;color:var(--text);}
+    .upload-btn{background:linear-gradient(90deg,var(--accent),var(--accent2));border:none;color:#031018;padding:10px 14px;border-radius:8px;cursor:pointer;font-weight:600;}
+    .small{font-size:13px;color:var(--muted);margin-top:6px;}
+    .kpis{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+    .kpi{flex:1 1 calc(50% - 8px);background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01));padding:10px;border-radius:8px;min-width:120px;}
+    .charts-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+    .full{grid-column:1/-1}
+    .table-wrap{max-height:360px;overflow:auto;border-radius:8px;border:1px solid rgba(255,255,255,0.03);margin-top:8px}
+    .hint{color:var(--muted);font-size:13px}
+    @media(max-width:980px){ .layout{flex-direction:column;padding:12px}.sidebar{width:100%}.charts-grid{grid-template-columns:1fr} }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="card">
+        <h1>Controles & Filtros</h1>
+        <div class="small">Carregue um CSV (header esperado). Você pode filtrar por colunas e escolher a medida.</div>
+        <hr style="opacity:0.06;margin:10px 0"/>
+        <label>Arquivo CSV</label>
+        <input id="fileInput" type="file" accept=".csv,text/csv" />
+        <label style="margin-top:8px">Coluna de filtro (categoria / data)</label>
+        <select id="filterCol"><option value="">— selecionar —</option></select>
+        <label>Valor(s) do filtro (Ctrl/Cmd+clique para múltipla seleção)</label>
+        <select id="filterValues" multiple size="6" style="height:120px"></select>
+        <label style="margin-top:8px">Coluna numérica (para KPIs e gráficos)</label>
+        <select id="numericCol"><option value="">— selecionar —</option></select>
+        <label>Tipo de medida</label>
+        <select id="measureType"><option value="sum">Soma</option><option value="mean">Média</option><option value="min">Mínimo</option><option value="max">Máximo</option><option value="count">Contagem</option></select>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button id="applyFilter" class="upload-btn">Aplicar filtro</button>
+          <button id="clearFilter" class="card">Limpar</button>
+        </div>
+        <div style="margin-top:12px" class="hint">Dica: se nenhum valor for selecionado, o dashboard usa todos os valores desta coluna.</div>
+      </div>
+
+      <div class="card">
+        <strong>Resumo do arquivo</strong>
+        <div id="fileInfo" class="small hint">Nenhum arquivo carregado.</div>
+        <div class="kpis" id="kpis"></div>
+      </div>
+
+      <div class="card">
+        <strong>Configurações Rápidas</strong>
+        <label>Mostrar até (top categorias)</label>
+        <select id="topN"><option>5</option><option selected>10</option><option>20</option></select>
+        <label style="margin-top:8px">Limite de histogramas</label>
+        <select id="histLimit"><option>3</option><option selected>6</option><option>10</option></select>
+      </div>
+
+    </aside>
+
+    <main class="main">
+      <div class="card">
+        <header><div><strong>Dashboard</strong><div class="small hint" id="datasetHint">Sem dataset.</div></div><div></div></header>
+      </div>
+
+      <div class="charts-grid">
+        <div class="card" id="histograms"><strong>Histogramas</strong><div id="histContainer" style="margin-top:8px"></div></div>
+        <div class="card" id="boxplots"><strong>Boxplots</strong><div id="boxContainer" style="margin-top:8px"></div></div>
+
+        <div class="card full" id="catsCard"><strong>Top Categorias</strong><div id="cats" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:8px"></div></div>
+
+        <div class="card full"><strong>Série temporal (agregada por dia)</strong><div id="timeseries" style="height:320px"></div></div>
+
+        <div class="card full"><strong>Pré-visualização (200 linhas)</strong><div class="table-wrap" id="tableWrap"></div></div>
+      </div>
+
+    </main>
+  </div>
+
+<script>
+// Helpers: detect numeric/date/text
+function isNumericArray(arr, threshold=0.6){
+  if(!arr || arr.length===0) return false;
+  let parsed=0, total=0;
+  for(let v of arr){ total++; if(v==='' || v===null || v===undefined) continue; if(!isNaN(Number(String(v).replace(',','.')))) parsed++; }
+  return (parsed / Math.max(total,1)) >= threshold;
+}
+function isDateArray(arr, threshold=0.5){
+  if(!arr || arr.length===0) return false;
+  let parsed=0, total=0;
+  for(let v of arr){ total++; if(!v) continue; const d = Date.parse(v); if(!isNaN(d)) parsed++; }
+  return (parsed / Math.max(total,1)) >= threshold;
+}
+function topNCounts(arr, n=10){
+  const m = new Map();
+  for(const v of arr){ const key=(v===null||v===undefined||v==='')? '<<NA>>' : String(v); m.set(key, (m.get(key)||0)+1); }
+  return Array.from(m.entries()).sort((a,b)=>b[1]-a[1]).slice(0,n);
+}
+
+function makeTable(container, data, maxRows=200){
+  const cols = Object.keys(data[0]||{});
+  const rows = data.slice(0, maxRows);
+  let html = '<table style="width:100%;border-collapse:collapse"><thead><tr>';
+  for(const c of cols) html += `<th style="text-align:left;padding:6px;border-bottom:1px solid rgba(255,255,255,0.04)">${c}</th>`;
+  html += '</tr></thead><tbody>';
+  for(const r of rows){
+    html += '<tr>';
+    for(const c of cols) html += `<td style="padding:6px;border-bottom:1px solid rgba(255,255,255,0.03);font-size:13px">${String(r[c]===undefined?'':r[c])}</td>`;
+    html += '</tr>';
+  }
+  html += '</tbody></table>';
+  container.innerHTML = html;
+}
+
+let rawData = null;
+let workingData = null;
+let colValues = {};
+let detected = { numeric:[], date:[], text:[] };
+
+function prepareColumns(data){
+  colValues = {};
+  const cols = Object.keys(data[0]||{});
+  for(const c of cols) colValues[c]=[];
+  for(const r of data){
+    for(const c of cols){ colValues[c].push(r[c]); }
+  }
+  detected = { numeric:[], date:[], text:[] };
+  for(const c of cols){
+    if(isNumericArray(colValues[c], 0.6)) detected.numeric.push(c);
+    else if(isDateArray(colValues[c], 0.5)) detected.date.push(c);
+    else detected.text.push(c);
+  }
+  populateSelectors();
+}
+
+function populateSelectors(){
+  const filterCol = document.getElementById('filterCol');
+  const filterValues = document.getElementById('filterValues');
+  const numericCol = document.getElementById('numericCol');
+  filterCol.innerHTML = '<option value="">— selecionar —</option>';
+  numericCol.innerHTML = '<option value="">— selecionar —</option>';
+  const cols = Object.keys(colValues);
+  for(const c of cols){ const o=document.createElement('option'); o.value=c; o.text=c; filterCol.appendChild(o); }
+  for(const c of detected.numeric){ const o=document.createElement('option'); o.value=c; o.text=c; numericCol.appendChild(o); }
+  // clear values list
+  filterValues.innerHTML='';
+}
+
+function setFilterValuesFor(col){
+  const sel = document.getElementById('filterValues');
+  sel.innerHTML='';
+  if(!col){ return; }
+  const vals = Array.from(new Set(colValues[col].map(v=>v===null||v===undefined||v===''? '<<NA>>' : String(v))));
+  vals.sort((a,b)=> a.localeCompare(b));
+  for(const v of vals){ const o=document.createElement('option'); o.value=v; o.text=v; sel.appendChild(o); }
+}
+
+function applyFilterAndRender(){
+  if(!rawData) return;
+  const filterCol = document.getElementById('filterCol').value;
+  const selVals = Array.from(document.getElementById('filterValues').selectedOptions).map(o=>o.value);
+  const numericCol = document.getElementById('numericCol').value;
+  const topN = Number(document.getElementById('topN').value) || 10;
+  // filter rows
+  if(filterCol && selVals.length>0){
+    workingData = rawData.filter(r => {
+      const v = r[filterCol]===null||r[filterCol]===undefined||r[filterCol]==='' ? '<<NA>>' : String(r[filterCol]);
+      return selVals.includes(v);
+    });
+  } else {
+    workingData = rawData.slice();
+  }
+  // update dataset hint and file info
+  document.getElementById('datasetHint').innerText = `Linhas atuais: ${workingData.length}`;
+  document.getElementById('fileInfo').innerText = `Linhas originais: ${rawData.length} | Linhas filtradas: ${workingData.length}`;
+
+  // compute KPIs for selected numeric col
+  const kpiDiv = document.getElementById('kpis'); kpiDiv.innerHTML='';
+  if(numericCol){
+    const vals = workingData.map(r=>{ const v = r[numericCol]; return v===''||v===null||v===undefined ? NaN : Number(String(v).replace(',','.')); }).filter(v=>!isNaN(v));
+    const sum = vals.reduce((a,b)=>a+b,0);
+    const mean = vals.length? sum/vals.length : NaN;
+    const min = vals.length? Math.min(...vals) : NaN;
+    const max = vals.length? Math.max(...vals) : NaN;
+    const cnt = vals.length;
+    const metrics = [
+      {label:'Soma', value: isNaN(sum)? '—' : sum.toLocaleString()},
+      {label:'Média', value: isNaN(mean)? '—' : mean.toLocaleString(undefined,{maximumFractionDigits:4})},
+      {label:'Mínimo', value: isNaN(min)? '—' : min.toLocaleString()},
+      {label:'Máximo', value: isNaN(max)? '—' : max.toLocaleString()},
+      {label:'Contagem', value: cnt}
+    ];
+    for(const m of metrics){
+      const d = document.createElement('div'); d.className='kpi'; d.innerHTML = `<div style="font-size:13px;color:var(--muted)">${m.label}</div><div style="font-weight:700;margin-top:6px">${m.value}</div>`;
+      kpiDiv.appendChild(d);
+    }
+  } else {
+    kpiDiv.innerHTML = '<div class="hint">Selecione uma coluna numérica para ver KPIs.</div>';
+  }
+
+  renderCharts({histLimit: Number(document.getElementById('histLimit').value||6), topN: Number(topN), numericCol});
+  makeTable(document.getElementById('tableWrap'), workingData, 200);
+}
+
+function renderCharts(opts){
+  const histLimit = opts.histLimit || 6;
+  const topN = opts.topN || 10;
+  const numericCol = opts.numericCol;
+
+  // histograms
+  const histContainer = document.getElementById('histContainer'); histContainer.innerHTML='';
+  const numCols = detected.numeric.slice(0, histLimit);
+  numCols.forEach((c, idx)=>{
+    const div = document.createElement('div'); div.id = 'hist_'+idx; div.style.height='220px'; div.style.marginBottom='8px'; div.className='card'; div.innerHTML=`<div style="font-weight:600;margin-bottom:6px">${c}</div>`;
+    histContainer.appendChild(div);
+    const vals = workingData.map(r=>{ const v=r[c]; return v===''||v===null||v===undefined? NaN : Number(String(v).replace(',','.')); }).filter(v=>!isNaN(v));
+    const trace = { x: vals, type:'histogram', marker:{line:{width:0.5,color:'rgba(255,255,255,0.06)'}}, opacity:0.95 };
+    Plotly.newPlot(div.id, [trace], {margin:{t:30,l:40,r:20,b:40},paper_bgcolor:'rgba(0,0,0,0)',plot_bgcolor:'rgba(0,0,0,0)',font:{color:'#e6eef6'}});
+  });
+
+  // boxplots
+  const boxContainer = document.getElementById('boxContainer'); boxContainer.innerHTML='';
+  detected.numeric.slice(0, histLimit).forEach((c, idx)=>{
+    const div = document.createElement('div'); div.id = 'box_'+idx; div.style.height='120px'; div.style.marginBottom='8px'; div.className='card'; div.innerHTML=`<div style="font-weight:600;margin-bottom:6px">${c}</div>`;
+    boxContainer.appendChild(div);
+    const vals = workingData.map(r=>{ const v=r[c]; return v===''||v===null||v===undefined? NaN : Number(String(v).replace(',','.')); }).filter(v=>!isNaN(v));
+    const trace = { x: vals, type:'box', boxpoints:'outliers' };
+    Plotly.newPlot(div.id, [trace], {margin:{t:30,l:40,r:20,b:30},paper_bgcolor:'rgba(0,0,0,0)',plot_bgcolor:'rgba(0,0,0,0)',font:{color:'#e6eef6'}});
+  });
+
+  // top categories
+  const catsDiv = document.getElementById('cats'); catsDiv.innerHTML='';
+  detected.text.slice(0,8).forEach((c, idx)=>{
+    const arr = workingData.map(r=> r[c]===null||r[c]===undefined||r[c]===''? '<<NA>>' : String(r[c]));
+    const top = topNCounts(arr, topN);
+    const cid = 'cat_'+idx; const cd = document.createElement('div'); cd.id=cid; cd.style.width='320px'; cd.style.height='220px'; cd.className='card'; cd.style.padding='8px'; cd.innerHTML=`<div style="font-weight:600;margin-bottom:6px">${c}</div><div id="${cid}_plot" style="height:160px"></div>`;
+    catsDiv.appendChild(cd);
+    const labels = top.map(t=>t[0]).reverse(); const values = top.map(t=>t[1]).reverse();
+    const trace = { x: values, y: labels, orientation:'h', type:'bar' };
+    Plotly.newPlot(cid+'_plot',[trace], {margin:{t:10,l:120,r:10,b:30},paper_bgcolor:'rgba(0,0,0,0)',plot_bgcolor:'rgba(0,0,0,0)',font:{color:'#e6eef6'}});
+  });
+
+  // timeseries: if any date & numeric selected or detect defaults
+  let dateCol = detected.date[0] || null;
+  let numCol = numericCol || detected.numeric[0] || null;
+  const selDate = document.getElementById('filterCol').value;
+  // if filterCol is date, prefer it
+  if(selDate && detected.date.includes(selDate)) dateCol = selDate;
+  if(dateCol && numCol){
+    generateTimeSeries(dateCol, numCol);
+  } else {
+    document.getElementById('timeseries').innerHTML = '<div class="hint">Não há coluna de data + numérica detectada para série temporal.</div>';
+  }
+}
+
+function generateTimeSeries(dateCol, numCol){
+  const groups = {};
+  for(const r of workingData){
+    const dv = r[dateCol];
+    const nv = Number(String(r[numCol]).replace(',','.'));
+    const d = new Date(dv);
+    if(isNaN(d) || isNaN(nv)) continue;
+    const key = d.toISOString().slice(0,10);
+    if(!(key in groups)) groups[key] = {sum:0, count:0};
+    groups[key].sum += nv; groups[key].count += 1;
+  }
+  const items = Object.keys(groups).map(k=>({date:k, avg: groups[k].count? groups[k].sum/groups[k].count : null})).filter(i=>i.avg!==null).sort((a,b)=>a.date.localeCompare(b.date));
+  const x = items.map(i=>i.date), y = items.map(i=>i.avg);
+  const tsDiv = document.getElementById('timeseries');
+  Plotly.newPlot(tsDiv, [{x:x, y:y, mode:'lines+markers', line:{shape:'spline'}}], {margin:{t:30,l:40,r:20,b:40},paper_bgcolor:'rgba(0,0,0,0)',plot_bgcolor:'rgba(0,0,0,0)',font:{color:'#e6eef6'}});
+}
+
+// File upload and interactions
+document.getElementById('fileInput').addEventListener('change', function(ev){
+  const f = ev.target.files[0]; if(!f) return;
+  document.getElementById('datasetHint').innerText = `Lendo ${f.name} ...`;
+  Papa.parse(f, {header:true, dynamicTyping:false, skipEmptyLines:true, complete: function(results){
+    if(results.errors && results.errors.length>0) console.warn('Parse errors:', results.errors.slice(0,5));
+    rawData = results.data;
+    workingData = rawData.slice();
+    prepareColumns(rawData);
+    // set filter values empty for now
+    document.getElementById('datasetHint').innerText = `Dataset carregado: ${f.name}`;
+    document.getElementById('fileInfo').innerText = `Linhas: ${rawData.length} | Colunas: ${Object.keys(rawData[0]||{}).length}`;
+    applyFilterAndRender();
+  }});
+});
+
+// when filter column changes, populate values
+document.getElementById('filterCol').addEventListener('change', function(){
+  setFilterValuesFor(this.value);
+});
+
+// apply and clear buttons
+document.getElementById('applyFilter').addEventListener('click', function(){ applyFilterAndRender(); });
+document.getElementById('clearFilter').addEventListener('click', function(){
+  // reset selections
+  document.getElementById('filterCol').value = '';
+  document.getElementById('filterValues').innerHTML = '';
+  document.getElementById('numericCol').value = '';
+  document.getElementById('measureType').value = 'sum';
+  workingData = rawData ? rawData.slice() : [];
+  document.getElementById('datasetHint').innerText = rawData ? 'Filtros limpos' : 'Sem dataset.';
+  if(rawData) applyFilterAndRender();
+});
+
+// live update when topN or histLimit changes
+document.getElementById('topN').addEventListener('change', function(){ if(rawData) applyFilterAndRender(); });
+document.getElementById('histLimit').addEventListener('change', function(){ if(rawData) applyFilterAndRender(); });
+
+</script>
+</body>
+</html>
